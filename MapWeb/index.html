@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>实时路径规划系统 (C++版)</title>
+    <style>
+        body, html { margin: 0; padding: 0; height: 100%; font-family: "微软雅黑"; }
+        #container { display: flex; height: 100%; }
+        #sidebar { width: 300px; padding: 20px; background: #f8f9fa; box-shadow: 2px 0 5px rgba(0,0,0,0.1); z-index: 999; }
+        #map { flex: 1; height: 100%; }
+        input { width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box; }
+        button { width: 100%; padding: 10px; background: #4e6ef2; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        button:hover { background: #3359d8; }
+        .result-info { margin-top: 20px; font-size: 14px; color: #333; line-height: 1.6; }
+        .loading { color: #666; font-style: italic; display: none; }
+    </style>
+    <!-- 注意：这里的 {{BROWSER_AK}} 是一个占位符，将由 C++ 后端在提供服务时动态替换 -->
+    <script src="https://api.map.baidu.com/api?v=3.0&ak={{BROWSER_AK}}"></script>
+</head>
+<body>
+    <div id="container">
+        <div id="sidebar">
+            <h3>🚗 路径规划 (V2) - C++ Backend</h3>
+            <input type="text" id="start" placeholder="请输入起点 (如: 北京站)" value="北京站">
+            <input type="text" id="end" placeholder="请输入终点 (如: 百度科技园)" value="百度科技园">
+            <button onclick="planRoute()">开始规划</button>
+            <div id="loading" class="loading">正在计算路线...</div>
+            <div id="result" class="result-info"></div>
+        </div>
+        <div id="map"></div>
+    </div>
+    <script>
+        var map = new BMap.Map("map");
+        map.centerAndZoom(new BMap.Point(116.404, 39.915), 11);
+        map.enableScrollWheelZoom(true);
+        function planRoute() {
+            var start = document.getElementById("start").value;
+            var end = document.getElementById("end").value;
+            var resultDiv = document.getElementById("result");
+            var loadingDiv = document.getElementById("loading");
+            if(!start || !end) { alert("请输入起点和终点"); return; }
+            map.clearOverlays();
+            resultDiv.innerHTML = "";
+            loadingDiv.style.display = "block";
+            // 调用后端的 /api/plan 接口
+            fetch('/api/plan?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end))
+                .then(response => response.json())
+                .then(data => {
+                    loadingDiv.style.display = "none";
+                    if(data.status !== 0) {
+                        resultDiv.innerHTML = "<span style='color:red'>规划失败: " + data.message + "</span>";
+                        return;
+                    }
+                    // 显示文字信息
+                    resultDiv.innerHTML = "<b>总距离:</b> " + data.distance + " 公里<br>" +
+                                          "<b>预计耗时:</b> " + data.duration + " 分钟<br><hr>" +
+                                          "<b>主要路段:</b><br>" + data.steps_desc;
+                    // 绘制路线
+                    var points = data.path.map(p => new BMap.Point(p[0], p[1]));
+                    var polyline = new BMap.Polyline(points, { strokeColor: "#4e6ef2", strokeWeight: 6, strokeOpacity: 0.8 });
+                    map.addOverlay(polyline);
+                    // 添加起终点标记
+                    var startPt = new BMap.Point(data.start_point[0], data.start_point[1]);
+                    var endPt = new BMap.Point(data.end_point[0], data.end_point[1]);
+                    var startMarker = new BMap.Marker(startPt);
+                    var endMarker = new BMap.Marker(endPt);
+                    map.addOverlay(startMarker);
+                    map.addOverlay(endMarker);
+                    // 自动调整视野
+                    map.setViewport(points);
+                })
+                .catch(err => {
+                    loadingDiv.style.display = "none";
+                    console.error(err);
+                    alert("请求后端出错，请检查 C++ 控制台");
+                });
+        }
+    </script>
+</body>
+</html>
